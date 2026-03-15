@@ -1,37 +1,57 @@
 'use client'
 
+import { useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 
-type LaunchModalProps = {
+interface LaunchModalProps {
   open: boolean
-  campaignName: string
-  loading: boolean
   onClose: () => void
-  onConfirm: () => void
+  campaignName: string
+  onConfirm: () => Promise<void>
 }
 
-export function LaunchModal({ open, campaignName, loading, onClose, onConfirm }: LaunchModalProps) {
+export function LaunchModal({
+  open,
+  onClose,
+  campaignName,
+  onConfirm,
+}: LaunchModalProps) {
+  const [loading, setLoading] = useState(false)
+
+  async function handleLaunch() {
+    setLoading(true)
+    try {
+      await onConfirm()
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
     <Modal open={open} onClose={onClose}>
-      <h2 className="text-xl font-semibold text-[#F5F5F5]">Launch {campaignName}</h2>
-      <p className="mt-2 text-sm text-[#666666]">
-        This will freeze all positions and trigger reward delivery emails. This cannot be undone.
+      <h2 className="font-display text-xl text-[#F5F5F5]">
+        Launch {campaignName}
+      </h2>
+      <p className="mt-3 text-sm leading-relaxed text-[#999999]">
+        This will freeze all positions and trigger reward delivery emails.
+        This cannot be undone.
       </p>
-      <div className="mt-6 flex justify-end gap-2">
+
+      <div className="mt-6 flex gap-3">
         <button
           onClick={onClose}
-          className="rounded-full border border-[#222222] px-4 py-2 text-sm text-[#F5F5F5]"
           disabled={loading}
+          className="flex-1 rounded-full border border-[#222222] px-4 py-2.5 text-sm text-[#999999] transition-colors hover:border-[#333333] hover:text-[#F5F5F5] disabled:opacity-50"
         >
           Cancel
         </button>
         <button
-          onClick={onConfirm}
-          className="inline-flex items-center gap-2 rounded-full bg-[#E8FF59] px-5 py-2 text-sm font-medium text-black"
+          onClick={handleLaunch}
           disabled={loading}
+          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#E8FF59] px-4 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-50"
         >
-          {loading ? <Spinner size="sm" /> : null}
+          {loading && <Spinner size="sm" className="text-black" />}
           Launch now
         </button>
       </div>

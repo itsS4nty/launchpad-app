@@ -1,62 +1,100 @@
+// ── Spotly — shared helpers ─────────────────────────────────────────
+
 import { formatDistanceToNow } from 'date-fns'
-import { APP_URL } from './config'
-import type { RewardTier, Signup } from './types'
+import { MOCK_DELAY_MS } from '@/lib/config'
 
-export function cn(...classNames: Array<string | false | null | undefined>): string {
-  return classNames.filter(Boolean).join(' ')
-}
-
-export function slugify(value: string): string {
-  return value
+/** Slugify a string: lowercase, alphanumeric + hyphens only */
+export function slugify(text: string): string {
+  return text
     .toLowerCase()
     .trim()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_]+/g, '-')
+    .replace(/^-+|-+$/g, '')
 }
 
-export function formatRelativeTime(iso: string): string {
+/** Mock delay — used by mock data functions */
+export function delay(ms?: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms ?? MOCK_DELAY_MS))
+}
+
+/** Relative time string, e.g. "3 days ago" */
+export function timeAgo(iso: string): string {
   return formatDistanceToNow(new Date(iso), { addSuffix: true })
 }
 
-export function getCampaignStatusClasses(status: string): string {
-  if (status === 'active') return 'bg-[#1A220B] text-[#E8FF59]'
-  if (status === 'launched') return 'bg-[#101B2A] text-[#60A5FA]'
-  if (status === 'draft') return 'bg-[#1E1E1E] text-[#9CA3AF]'
-  return 'bg-[#1E1E1E] text-[#666666]'
+/** Clamp a number between min and max */
+export function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n))
 }
 
-export function buildEmbedScript(campaignId: string): string {
-  return `<script src=\"${APP_URL}/embed.js\" data-id=\"${campaignId}\"></script>`
+/** Format large numbers with commas */
+export function formatNumber(n: number): string {
+  return n.toLocaleString('en-US')
 }
 
-export function buildReferralLink(slug: string, refCode: string): string {
-  return `${APP_URL}/w/${slug}?ref=${encodeURIComponent(refCode)}`
+/** Copy text to clipboard with fallback */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // Fallback for older browsers / iframes
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    try {
+      document.execCommand('copy')
+      return true
+    } catch {
+      return false
+    } finally {
+      document.body.removeChild(textarea)
+    }
+  }
 }
 
-export function findNextTier(position: number, tiers: RewardTier[]): RewardTier | null {
-  const sorted = [...tiers].sort((a, b) => a.positionFrom - b.positionFrom)
-  return sorted.find((tier) => tier.positionFrom < position) ?? null
+/** Generate a random alphanumeric code of given length */
+export function randomCode(length = 8): string {
+  return Math.random()
+    .toString(36)
+    .slice(2, 2 + length)
 }
 
-export function refsNeededForTier(signup: Signup, tier: RewardTier, jumpSize: number): number {
-  if (signup.effectivePosition <= tier.positionTo) return 0
-  const neededSpots = signup.effectivePosition - tier.positionTo
-  return Math.ceil(neededSpots / Math.max(1, jumpSize))
-}
-
-export function csvFromSignups(signups: Signup[]): string {
-  const header = ['Email', 'Name', 'Join Order', 'Referrals', 'Position', 'Joined At']
-  const rows = signups.map((signup) => [
-    signup.email,
-    signup.name ?? '',
-    String(signup.joinOrder),
-    String(signup.referralCount),
-    String(signup.effectivePosition),
-    signup.joinedAt,
-  ])
-
-  return [header, ...rows]
-    .map((row) => row.map((col) => `\"${col.replace(/\"/g, '""')}\"`).join(','))
+/** Convert CSV data from objects to a downloadable Blob */
+export function objectsToCsvBlob(
+  rows: Record<string, unknown>[],
+  columns: string[],
+): Blob {
+  const header = columns.join(',')
+  const body = rows
+    .map((row) =>
+      columns
+        .map((col) => {
+          const val = row[col]
+          if (val === null || val === undefined) return ''
+          const str = String(val)
+          return str.includes(',') || str.includes('"')
+            ? `"${str.replace(/"/g, '""')}"`
+            : str
+        })
+        .join(','),
+    )
     .join('\n')
+  return new Blob([`${header}\n${body}`], { type: 'text/csv' })
+}
+
+/** Trigger a browser download for a Blob */
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
 }

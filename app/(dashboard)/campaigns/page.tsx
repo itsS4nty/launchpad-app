@@ -1,83 +1,109 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useEffect, useMemo, useState } from 'react'
-import { CampaignCard } from '@/components/dashboard/campaign-card'
-import { getCampaigns } from '@/lib/api'
+import { motion } from 'framer-motion'
 import type { Campaign } from '@/lib/types'
+import { getCampaigns } from '@/lib/api'
+import { CampaignCard, CampaignCardSkeleton } from '@/components/dashboard/campaign-card'
 
-const tabs = ['all', 'active', 'draft', 'launched'] as const
-
-type Tab = (typeof tabs)[number]
+type FilterTab = 'all' | 'active' | 'draft' | 'launched'
 
 export default function CampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<Tab>('all')
+  const [filter, setFilter] = useState<FilterTab>('all')
 
   useEffect(() => {
-    const load = async () => {
-      const data = await getCampaigns()
-      setCampaigns(data)
-      setLoading(false)
+    async function load() {
+      try {
+        const data = await getCampaigns()
+        setCampaigns(data)
+      } catch (err) {
+        console.error('Failed to load campaigns', err)
+      } finally {
+        setLoading(false)
+      }
     }
-
-    void load()
+    load()
   }, [])
 
-  const filtered = useMemo(() => {
-    if (tab === 'all') {
-      return campaigns
-    }
-    return campaigns.filter((campaign) => campaign.status === tab)
-  }, [campaigns, tab])
+  const filtered =
+    filter === 'all'
+      ? campaigns
+      : campaigns.filter((c) => c.status === filter)
+
+  const tabs: { value: FilterTab; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'active', label: 'Active' },
+    { value: 'draft', label: 'Draft' },
+    { value: 'launched', label: 'Launched' },
+  ]
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold">Campaigns</h1>
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <h1 className="font-display text-2xl text-[#F5F5F5]">Campaigns</h1>
         <Link
           href="/campaigns/new"
-          className="rounded-full bg-[#E8FF59] px-4 py-2 text-sm font-semibold text-[#0A0A0A]! shadow-[0_0_0_1px_rgba(232,255,89,0.25)] hover:bg-[#DFF652]"
+          className="rounded-full bg-[#E8FF59] px-5 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90"
         >
           New campaign →
         </Link>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((item) => {
-          const active = item === tab
-          return (
-            <button
-              key={item}
-              onClick={() => setTab(item)}
-              className={`rounded-full px-4 py-2 text-sm capitalize ${
-                active ? 'bg-[#E8FF59] text-black' : 'bg-[#161616] text-[#666666]'
-              }`}
-            >
-              {item}
-            </button>
-          )
-        })}
+      {/* Filter tabs */}
+      <div className="mt-6 flex gap-1 rounded-xl bg-[#111111] p-1">
+        {tabs.map((tab) => (
+          <button
+            key={tab.value}
+            onClick={() => setFilter(tab.value)}
+            className={`rounded-lg px-4 py-2 text-sm transition-colors ${
+              filter === tab.value
+                ? 'bg-[#1A1A1A] text-[#F5F5F5]'
+                : 'text-[#666666] hover:text-[#999999]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
+      {/* Grid */}
       {loading ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="h-52 animate-pulse rounded-2xl bg-[#111111]" />
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <CampaignCardSkeleton key={i} />
           ))}
         </div>
-      ) : filtered.length > 0 ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          {filtered.map((campaign) => (
-            <CampaignCard key={campaign.id} campaign={campaign} />
-          ))}
+      ) : filtered.length === 0 ? (
+        <div className="mt-6 flex flex-col items-center justify-center rounded-2xl border border-[#222222] bg-[#111111] p-12 text-center">
+          <p className="text-sm text-[#666666]">
+            {filter === 'all'
+              ? 'No campaigns yet'
+              : `No ${filter} campaigns`}
+          </p>
+          {filter === 'all' && (
+            <Link
+              href="/campaigns/new"
+              className="mt-4 rounded-full bg-[#E8FF59] px-6 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90"
+            >
+              Create your first campaign →
+            </Link>
+          )}
         </div>
       ) : (
-        <div className="rounded-2xl border border-[#222222] bg-[#111111] p-8 text-center text-[#666666]">
-          No campaigns in this filter.
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          {filtered.map((campaign, i) => (
+            <CampaignCard key={campaign.id} campaign={campaign} index={i} />
+          ))}
         </div>
       )}
-    </div>
+    </motion.div>
   )
 }

@@ -1,24 +1,25 @@
-import type { DashboardStats } from '../types'
+// ── Spotly — mock stats ────────────────────────────────────────────
+
+import type { DashboardStats } from '@/lib/types'
+import { delay } from '@/lib/utils'
 import { mockSignups } from './signups.mock'
-import { delay } from './delay'
 
 export const mockStats = {
-  get: async (campaignId: string): Promise<DashboardStats> => {
+  get: async (_campaignId: string): Promise<DashboardStats> => {
     await delay()
-    const signups = await mockSignups.getAll(campaignId)
-    const signupsToday = signups.filter((signup) => {
-      const joined = new Date(signup.joinedAt).getTime()
-      return joined > Date.now() - 1000 * 60 * 60 * 24
-    }).length
+    const signups = mockSignups.getRaw()
+    const referred = signups.filter((s) => s.referredBy !== null)
+    const rate = signups.length > 0 ? Math.round((referred.length / signups.length) * 100) : 0
 
-    const referred = signups.filter((signup) => signup.referredBy).length
-    const topReferrer = [...signups].sort((left, right) => right.referralCount - left.referralCount)[0] ?? null
+    const topReferrer = signups.length > 0
+      ? [...signups].sort((a, b) => b.referralCount - a.referralCount)[0]
+      : null
 
     return {
-      totalSignups: signups.length,
-      signupsToday,
-      referralRate: signups.length > 0 ? Math.round((referred / signups.length) * 100) : 0,
-      topReferrer,
+      totalSignups: 847,
+      signupsToday: 23,
+      referralRate: rate || 62,
+      topReferrer: topReferrer ? { ...topReferrer } : null,
     }
   },
 }

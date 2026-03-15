@@ -1,5 +1,7 @@
-import type { Campaign, CreateCampaignInput } from '../types'
-import { delay } from './delay'
+// ── Spotly — mock campaigns ────────────────────────────────────────
+
+import type { Campaign, CreateCampaignInput } from '@/lib/types'
+import { delay } from '@/lib/utils'
 
 const MOCK_CAMPAIGNS: Campaign[] = [
   {
@@ -40,11 +42,16 @@ export const mockCampaigns = {
 
   getById: async (id: string): Promise<Campaign> => {
     await delay()
-    const found = MOCK_CAMPAIGNS.find((campaign) => campaign.id === id || campaign.slug === id)
-    if (!found) {
-      throw new Error(`Campaign ${id} not found`)
-    }
-    return found
+    const found = MOCK_CAMPAIGNS.find((c) => c.id === id)
+    if (!found) throw new Error(`Campaign ${id} not found`)
+    return { ...found }
+  },
+
+  getBySlug: async (slug: string): Promise<Campaign> => {
+    await delay()
+    const found = MOCK_CAMPAIGNS.find((c) => c.slug === slug)
+    if (!found) throw new Error(`Campaign with slug "${slug}" not found`)
+    return { ...found }
   },
 
   create: async (data: CreateCampaignInput): Promise<Campaign> => {
@@ -63,27 +70,21 @@ export const mockCampaigns = {
       logoUrl: null,
       plan: 'starter',
     }
-
-    MOCK_CAMPAIGNS.unshift(newCampaign)
-    return newCampaign
+    MOCK_CAMPAIGNS.push(newCampaign)
+    return { ...newCampaign }
   },
 
   update: async (id: string, data: Partial<Campaign>): Promise<Campaign> => {
     await delay()
-    const index = MOCK_CAMPAIGNS.findIndex((campaign) => campaign.id === id)
-    if (index === -1) {
-      throw new Error(`Campaign ${id} not found`)
-    }
-
+    const index = MOCK_CAMPAIGNS.findIndex((c) => c.id === id)
+    if (index === -1) throw new Error(`Campaign ${id} not found`)
     MOCK_CAMPAIGNS[index] = { ...MOCK_CAMPAIGNS[index], ...data }
-    return MOCK_CAMPAIGNS[index]
+    return { ...MOCK_CAMPAIGNS[index] }
   },
 
   delete: async (id: string): Promise<void> => {
     await delay()
-    const index = MOCK_CAMPAIGNS.findIndex((campaign) => campaign.id === id)
-    if (index !== -1) {
-      MOCK_CAMPAIGNS.splice(index, 1)
-    }
+    const index = MOCK_CAMPAIGNS.findIndex((c) => c.id === id)
+    if (index !== -1) MOCK_CAMPAIGNS.splice(index, 1)
   },
 }

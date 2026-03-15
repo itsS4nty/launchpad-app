@@ -1,73 +1,74 @@
-import { API_URL, IS_DEV } from './config'
-import { createBrowserClient } from './supabase'
+// ── Spotly — typed HTTP client ──────────────────────────────────────
 
-export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
-  body?: unknown
-  headers?: Record<string, string>
-}
+import { API_URL } from '@/lib/config'
+import type { ApiResponse, RequestOptions } from '@/lib/types'
+import { createBrowserClient } from '@/lib/supabase-browser'
 
-export interface ApiResponse<T> {
-  data: T | null
-  error: string | null
-}
-
-async function request<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
-  const baseUrl = API_URL.replace(/\/$/, '')
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`
+async function request<T>(
+  path: string,
+  opts: RequestOptions = {},
+): Promise<ApiResponse<T>> {
+  const { method = 'GET', body, headers = {} } = opts
 
   try {
-    const headers: Record<string, string> = {
+    const supabase = createBrowserClient()
+    const {
+      data: { session },
+    } = await supabase.auth.getSession()
+
+    const finalHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
-      ...options.headers,
+      ...headers,
     }
 
-    if (typeof window !== 'undefined') {
-      const supabase = createBrowserClient()
-      const { data } = await supabase.auth.getSession()
-      const token = data.session?.access_token
-      if (token) {
-        headers.Authorization = `Bearer ${token}`
-      }
+    if (session?.access_token) {
+      finalHeaders['Authorization'] = `Bearer ${session.access_token}`
     }
 
-    const response = await fetch(`${baseUrl}${normalizedPath}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    const res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: finalHeaders,
+      body: body ? JSON.stringify(body) : undefined,
     })
 
-    if (!response.ok) {
-      const errorBody = await response.text()
-      const errorMessage = errorBody || `Request failed with ${response.status}`
-      if (IS_DEV) {
-        console.error(`[Spotly API] ${options.method ?? 'GET'} ${normalizedPath}:`, errorMessage)
-      }
-      return { data: null, error: errorMessage }
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}))
+      const message =
+        (errBody as Record<string, unknown>)?.error ??
+        (errBody as Record<string, unknown>)?.message ??
+        `Request failed with status ${res.status}`
+      return { data: null, error: String(message) }
     }
 
-    if (response.status === 204) {
-      return { data: null as T | null, error: null }
+    // 204 No Content
+    if (res.status === 204) {
+      return { data: null, error: null }
     }
 
-    const payload = (await response.json()) as T
-    return { data: payload, error: null }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected API error'
-    if (IS_DEV) {
-      console.error(`[Spotly API] ${options.method ?? 'GET'} ${normalizedPath}:`, message)
+    const data = (await res.json()) as T
+    return { data, error: null }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown error'
+    if (process.env.NODE_ENV === 'development') {
+      console.error(`[client] ${method} ${path}`, message)
     }
     return { data: null, error: message }
   }
 }
 
 export const client = {
-  get: <T>(path: string, opts?: RequestOptions) => request<T>(path, { ...opts, method: 'GET' }),
+  get: <T>(path: string, opts?: RequestOptions) =>
+    request<T>(path, { ...opts, method: 'GET' }),
+
   post: <T>(path: string, body: unknown, opts?: RequestOptions) =>
-    request<T>(path, { ...opts, body, method: 'POST' }),
+    request<T>(path, { ...opts, method: 'POST', body }),
+
   patch: <T>(path: string, body: unknown, opts?: RequestOptions) =>
-    request<T>(path, { ...opts, body, method: 'PATCH' }),
+    request<T>(path, { ...opts, method: 'PATCH', body }),
+
   put: <T>(path: string, body: unknown, opts?: RequestOptions) =>
-    request<T>(path, { ...opts, body, method: 'PUT' }),
-  delete: <T>(path: string, opts?: RequestOptions) => request<T>(path, { ...opts, method: 'DELETE' }),
+    request<T>(path, { ...opts, method: 'PUT', body }),
+
+  delete: <T>(path: string, opts?: RequestOptions) =>
+    request<T>(path, { ...opts, method: 'DELETE' }),
 }

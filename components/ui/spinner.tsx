@@ -1,24 +1,21 @@
-import { cn } from '@/lib/utils'
+// ── Spotly — spinner ───────────────────────────────────────────────
 
-type SpinnerProps = {
+interface SpinnerProps {
   size?: 'sm' | 'md' | 'lg'
   className?: string
 }
 
-const sizeMap: Record<NonNullable<SpinnerProps['size']>, string> = {
-  sm: 'h-4 w-4 border-2',
+const sizeMap = {
+  sm: 'h-4 w-4 border-[1.5px]',
   md: 'h-5 w-5 border-2',
-  lg: 'h-7 w-7 border-[3px]',
+  lg: 'h-8 w-8 border-2',
 }
 
-export function Spinner({ size = 'md', className }: SpinnerProps) {
+export function Spinner({ size = 'md', className = '' }: SpinnerProps) {
   return (
-    <span
-      className={cn(
-        'inline-block animate-spin rounded-full border-current border-r-transparent',
-        sizeMap[size],
-        className,
-      )}
+    <div
+      className={`animate-spin rounded-full border-current border-t-transparent ${sizeMap[size]} ${className}`}
+      role="status"
       aria-label="Loading"
     />
   )

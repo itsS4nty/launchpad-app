@@ -1,41 +1,38 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
-import { ToastProvider } from "@/components/ui/toast";
-import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-const instrumentSerif = Instrument_Serif({
-  variable: "--font-instrument-serif",
-  subsets: ["latin"],
-  weight: "400",
-});
+import type { Metadata } from 'next'
+import { ToastProvider } from '@/components/ui/toast'
+import './globals.css'
 
 export const metadata: Metadata = {
-  title: "Spotly",
-  description: "Spotly waitlist dashboard",
-};
+  title: 'Spotly — Viral waitlists for founders',
+  description: 'Create campaigns, collect signups, reward referrals.',
+  icons: { icon: '/favicon.ico' },
+}
 
 export default function RootLayout({
   children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+}: {
+  children: React.ReactNode
+}) {
   return (
-    <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} antialiased`}
-      >
+    <html lang="en" className="dark">
+      <head>
+        <link
+          rel="preconnect"
+          href="https://fonts.googleapis.com"
+        />
+        <link
+          rel="preconnect"
+          href="https://fonts.gstatic.com"
+          crossOrigin="anonymous"
+        />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="min-h-screen bg-[#0A0A0A] text-[#F5F5F5] antialiased">
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
-  );
+  )
 }

@@ -1,324 +1,578 @@
 'use client'
 
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { useMemo, useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import type { RewardTier } from '@/lib/types'
+import { createCampaign, createRewardTier } from '@/lib/api'
+import { slugify, copyToClipboard } from '@/lib/utils'
+import { APP_URL } from '@/lib/config'
 import { Spinner } from '@/components/ui/spinner'
 import { useToast } from '@/components/ui/toast'
-import { createCampaign, createRewardTier } from '@/lib/api'
-import type { CreateCampaignInput, RewardTier } from '@/lib/types'
-import { buildEmbedScript, slugify } from '@/lib/utils'
 
-type DraftTier = Omit<RewardTier, 'id' | 'campaignId'>
+const COLOR_PRESETS = [
+  '#E8FF59',
+  '#7C3AED',
+  '#3B82F6',
+  '#EF4444',
+  '#F97316',
+  '#10B981',
+]
 
-const presets = ['#E8FF59', '#7C3AED', '#3B82F6', '#EF4444', '#F97316', '#10B981']
+interface TierDraft {
+  key: string
+  positionFrom: number
+  positionTo: number
+  rewardType: RewardTier['rewardType']
+  rewardDesc: string
+  couponCode: string
+  isSingle: boolean
+}
 
 export default function NewCampaignPage() {
+  const router = useRouter()
+  const toast = useToast()
   const [step, setStep] = useState(1)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+
+  // ── Step 1 state ─────────────────────────────────────────────────
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [slug, setSlug] = useState('')
+  const [slugEdited, setSlugEdited] = useState(false)
   const [jumpSize, setJumpSize] = useState(10)
   const [brandColor, setBrandColor] = useState('#E8FF59')
-  const [tiers, setTiers] = useState<DraftTier[]>([])
+  const [customColor, setCustomColor] = useState('')
 
-  const router = useRouter()
-  const { show } = useToast()
+  // ── Step 2 state ─────────────────────────────────────────────────
+  const [tiers, setTiers] = useState<TierDraft[]>([])
 
-  const urlPreview = useMemo(() => `app.spotly.so/w/${slug || 'your-slug'}`, [slug])
+  // ── Step 3 state ─────────────────────────────────────────────────
+  const [loading, setLoading] = useState(false)
 
-  const validateBasics = () => {
-    if (!name.trim()) {
-      setError('Campaign name is required')
-      return false
-    }
-    if (!slug.trim()) {
-      setError('Slug is required')
-      return false
-    }
-    if (jumpSize < 1 || jumpSize > 100) {
-      setError('Referral jump size must be between 1 and 100')
-      return false
-    }
-    setError(null)
-    return true
+  // ── Helpers ──────────────────────────────────────────────────────
+  function handleNameChange(value: string) {
+    setName(value)
+    if (!slugEdited) setSlug(slugify(value))
   }
 
-  const addTier = () => {
-    setTiers((current) => [
-      ...current,
+  function addTier() {
+    const last = tiers[tiers.length - 1]
+    const from = last ? last.positionTo + 1 : 1
+    setTiers((prev) => [
+      ...prev,
       {
-        positionFrom: 1,
-        positionTo: 1,
+        key: `tier_${Date.now()}`,
+        positionFrom: from,
+        positionTo: from + 9,
         rewardType: 'discount',
-        rewardDesc: 'Special reward',
-        couponCode: null,
-        sortOrder: current.length,
+        rewardDesc: '',
+        couponCode: '',
+        isSingle: false,
       },
     ])
   }
 
-  const submit = async (status: 'draft' | 'active') => {
-    setLoading(true)
-    setError(null)
+  function updateTier(key: string, updates: Partial<TierDraft>) {
+    setTiers((prev) =>
+      prev.map((t) => (t.key === key ? { ...t, ...updates } : t)),
+    )
+  }
 
+  function removeTier(key: string) {
+    setTiers((prev) => prev.filter((t) => t.key !== key))
+  }
+
+  // ── Validation ───────────────────────────────────────────────────
+  function canProceedStep1() {
+    return name.trim().length > 0 && slug.trim().length > 0
+  }
+
+  // ── Submit ───────────────────────────────────────────────────────
+  async function handleSubmit(asDraft: boolean) {
+    setLoading(true)
     try {
-      const payload: CreateCampaignInput = {
-        name,
-        description,
-        slug,
+      const campaign = await createCampaign({
+        name: name.trim(),
+        description: description.trim(),
+        slug: slug.trim(),
         referralJumpSize: jumpSize,
         brandColor,
+      })
+
+      // Create reward tiers
+      for (let i = 0; i < tiers.length; i++) {
+        const t = tiers[i]
+        await createRewardTier(campaign.id, {
+          campaignId: campaign.id,
+          positionFrom: t.positionFrom,
+          positionTo: t.isSingle ? t.positionFrom : t.positionTo,
+          rewardType: t.rewardType,
+          rewardDesc: t.rewardDesc,
+          couponCode: t.couponCode || null,
+          sortOrder: i,
+        })
       }
 
-      const campaign = await createCampaign(payload)
-      if (status === 'active') {
-        await Promise.resolve()
+      if (!asDraft) {
+        // Activate campaign (in real app this would be a status update)
       }
 
-      if (tiers.length > 0) {
-        await Promise.all(
-          tiers.map((tier, index) =>
-            createRewardTier(campaign.id, {
-              campaignId: campaign.id,
-              ...tier,
-              sortOrder: index,
-            }),
-          ),
-        )
-      }
-
-      show(status === 'active' ? 'Campaign activated' : 'Campaign saved as draft', 'success')
+      toast.show('Campaign created!', 'success')
       router.push(`/campaigns/${campaign.id}`)
-      router.refresh()
-    } catch (submitError) {
-      const message = submitError instanceof Error ? submitError.message : 'Unable to create campaign'
-      setError(message)
-      show(message, 'error')
+    } catch (err) {
+      toast.show(
+        err instanceof Error ? err.message : 'Failed to create campaign',
+        'error',
+      )
     } finally {
       setLoading(false)
     }
   }
 
-  return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <h1 className="text-3xl font-semibold">Create campaign</h1>
+  const generatedId = `camp_preview_${slug || 'your-campaign'}`
 
-      <div className="grid grid-cols-3 gap-2">
-        {['1 Basics', '2 Rewards', '3 Review'].map((label, index) => {
-          const currentStep = index + 1
-          const active = currentStep === step
-          const completed = currentStep < step
-          return (
-            <div
-              key={label}
-              className={`rounded-full border px-3 py-2 text-center text-sm ${
-                active
-                  ? 'border-[#E8FF59] bg-[#E8FF59] text-black'
-                  : completed
-                    ? 'border-[#E8FF59] text-[#E8FF59]'
-                    : 'border-[#222222] text-[#666666]'
-              }`}
-            >
-              {label}
-            </div>
-          )
-        })}
+  // ── Render ───────────────────────────────────────────────────────
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="mx-auto max-w-2xl"
+    >
+      <h1 className="font-display text-2xl text-[#F5F5F5]">New campaign</h1>
+
+      {/* Progress indicator */}
+      <div className="mt-6 flex gap-2">
+        {[
+          { n: 1, label: 'Basics' },
+          { n: 2, label: 'Rewards' },
+          { n: 3, label: 'Review' },
+        ].map(({ n, label }) => (
+          <div
+            key={n}
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              n === step
+                ? 'border-[#E8FF59] bg-[#E8FF59] text-black'
+                : n < step
+                  ? 'border-[#E8FF59] text-[#E8FF59]'
+                  : 'border-[#333333] text-[#666666]'
+            }`}
+          >
+            {n} {label}
+          </div>
+        ))}
       </div>
 
-      {step === 1 ? (
-        <section className="space-y-4 rounded-2xl border border-[#222222] bg-[#111111] p-6">
-          <div>
-            <label className="mb-1 block text-sm text-[#666666]">Campaign name</label>
-            <input
-              value={name}
-              onChange={(event) => {
-                const next = event.target.value
-                setName(next)
-                if (!slug) setSlug(slugify(next))
-              }}
-              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm text-[#666666]">Description ({description.length}/200)</label>
-            <textarea
-              value={description}
-              maxLength={200}
-              onChange={(event) => setDescription(event.target.value)}
-              className="h-24 w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm text-[#666666]">Slug</label>
-            <input
-              value={slug}
-              onChange={(event) => setSlug(slugify(event.target.value))}
-              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-            />
-            <p className="mt-1 text-xs text-[#666666]">{urlPreview}</p>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm text-[#666666]">Referral jump size</label>
-            <input
-              type="number"
-              min={1}
-              max={100}
-              value={jumpSize}
-              onChange={(event) => setJumpSize(Number(event.target.value))}
-              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-            />
-            <p className="mt-1 text-xs text-[#666666]">Each referral earns this many spots</p>
-          </div>
-          <div>
-            <label className="mb-2 block text-sm text-[#666666]">Brand color</label>
-            <div className="mb-2 flex flex-wrap gap-2">
-              {presets.map((color) => (
-                <button
-                  key={color}
-                  onClick={() => setBrandColor(color)}
-                  className="h-7 w-7 rounded-full border border-[#222222]"
-                  style={{ backgroundColor: color }}
-                />
-              ))}
-            </div>
-            <input
-              value={brandColor}
-              onChange={(event) => setBrandColor(event.target.value)}
-              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-            />
-          </div>
-
-          <button
-            onClick={() => {
-              if (validateBasics()) {
-                setStep(2)
-              }
-            }}
-            className="rounded-full bg-[#E8FF59] px-5 py-2 text-sm font-medium text-black"
+      {/* Steps */}
+      <AnimatePresence mode="wait">
+        {step === 1 && (
+          <motion.div
+            key="step1"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            transition={{ duration: 0.2 }}
+            className="mt-8 space-y-6"
           >
-            Continue →
-          </button>
-        </section>
-      ) : null}
+            {/* Name */}
+            <div>
+              <label className="mb-1.5 block text-xs text-[#666666]">
+                Campaign name <span className="text-red-400">*</span>
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => handleNameChange(e.target.value)}
+                placeholder="e.g. Pulseboard"
+                className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+              />
+            </div>
 
-      {step === 2 ? (
-        <section className="space-y-4 rounded-2xl border border-[#222222] bg-[#111111] p-6">
-          <p className="text-sm text-[#666666]">Optional. Set what top positions earn at launch.</p>
-          {tiers.map((tier, index) => (
-            <div key={index} className="grid gap-3 rounded-xl border border-[#222222] p-4 md:grid-cols-5">
+            {/* Description */}
+            <div>
+              <label className="mb-1.5 flex items-center justify-between text-xs text-[#666666]">
+                Description
+                <span>{description.length}/200</span>
+              </label>
+              <textarea
+                value={description}
+                onChange={(e) =>
+                  setDescription(e.target.value.slice(0, 200))
+                }
+                rows={3}
+                placeholder="What's your product about?"
+                className="w-full resize-none rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+              />
+            </div>
+
+            {/* Slug */}
+            <div>
+              <label className="mb-1.5 block text-xs text-[#666666]">
+                Slug <span className="text-red-400">*</span>
+              </label>
+              <input
+                type="text"
+                value={slug}
+                onChange={(e) => {
+                  setSlug(slugify(e.target.value))
+                  setSlugEdited(true)
+                }}
+                className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+              />
+              <p className="mt-1.5 font-mono text-xs text-[#444444]">
+                app.spotly.so/w/{slug || '…'}
+              </p>
+            </div>
+
+            {/* Jump size */}
+            <div>
+              <label className="mb-1.5 block text-xs text-[#666666]">
+                Referral jump size
+              </label>
               <input
                 type="number"
-                value={tier.positionFrom}
-                onChange={(event) => {
-                  const next = Number(event.target.value)
-                  setTiers((current) => current.map((item, idx) => (idx === index ? { ...item, positionFrom: next } : item)))
-                }}
-                className="rounded-lg border border-[#222222] bg-[#0A0A0A] px-3 py-2"
-                placeholder="From"
-              />
-              <input
-                type="number"
-                value={tier.positionTo}
-                onChange={(event) => {
-                  const next = Number(event.target.value)
-                  setTiers((current) => current.map((item, idx) => (idx === index ? { ...item, positionTo: next } : item)))
-                }}
-                className="rounded-lg border border-[#222222] bg-[#0A0A0A] px-3 py-2"
-                placeholder="To"
-              />
-              <select
-                value={tier.rewardType}
-                onChange={(event) =>
-                  setTiers((current) =>
-                    current.map((item, idx) =>
-                      idx === index ? { ...item, rewardType: event.target.value as RewardTier['rewardType'] } : item,
-                    ),
+                min={1}
+                max={100}
+                value={jumpSize}
+                onChange={(e) =>
+                  setJumpSize(
+                    Math.max(1, Math.min(100, parseInt(e.target.value) || 1)),
                   )
                 }
-                className="rounded-lg border border-[#222222] bg-[#0A0A0A] px-3 py-2"
-              >
-                <option value="discount">Discount</option>
-                <option value="early_access">Early access</option>
-                <option value="feature">Feature</option>
-                <option value="custom">Custom</option>
-              </select>
-              <input
-                value={tier.rewardDesc}
-                onChange={(event) =>
-                  setTiers((current) => current.map((item, idx) => (idx === index ? { ...item, rewardDesc: event.target.value } : item)))
-                }
-                className="rounded-lg border border-[#222222] bg-[#0A0A0A] px-3 py-2"
-                placeholder="Reward description"
+                className="w-32 rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] outline-none focus:border-[#E8FF59]"
               />
-              <button
-                onClick={() => setTiers((current) => current.filter((_, idx) => idx !== index))}
-                className="rounded-lg border border-[#3A1D1D] px-3 py-2 text-[#FCA5A5]"
-              >
-                ×
-              </button>
+              <p className="mt-1.5 text-xs text-[#444444]">
+                Each referral earns this many spots
+              </p>
             </div>
-          ))}
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button onClick={addTier} className="rounded-full border border-[#222222] px-4 py-2 text-sm">
-              Add tier
-            </button>
-            <button onClick={() => setStep(3)} className="rounded-full bg-[#E8FF59] px-5 py-2 text-sm font-medium text-black">
+            {/* Brand color */}
+            <div>
+              <label className="mb-2 block text-xs text-[#666666]">
+                Brand color
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                {COLOR_PRESETS.map((color) => (
+                  <button
+                    key={color}
+                    onClick={() => {
+                      setBrandColor(color)
+                      setCustomColor('')
+                    }}
+                    className={`h-8 w-8 rounded-full border-2 transition-transform hover:scale-110 ${
+                      brandColor === color
+                        ? 'border-white scale-110'
+                        : 'border-transparent'
+                    }`}
+                    style={{ backgroundColor: color }}
+                  />
+                ))}
+                <input
+                  type="text"
+                  value={customColor}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setCustomColor(v)
+                    if (/^#[0-9A-Fa-f]{6}$/.test(v)) {
+                      setBrandColor(v)
+                    }
+                  }}
+                  placeholder="#hex"
+                  className="w-20 rounded-lg border border-[#222222] bg-[#0A0A0A] px-2 py-1.5 font-mono text-xs text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+                />
+              </div>
+            </div>
+
+            <button
+              onClick={() => setStep(2)}
+              disabled={!canProceedStep1()}
+              className="rounded-full bg-[#E8FF59] px-6 py-3 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-30"
+            >
               Continue →
             </button>
-            <button onClick={() => setStep(3)} className="text-sm text-[#666666] hover:text-[#F5F5F5]">
-              Skip for now
-            </button>
-          </div>
-        </section>
-      ) : null}
+          </motion.div>
+        )}
 
-      {step === 3 ? (
-        <section className="space-y-4 rounded-2xl border border-[#222222] bg-[#111111] p-6">
-          <h2 className="text-xl font-medium">Review</h2>
-          <div className="rounded-xl border border-[#222222] bg-[#0A0A0A] p-4 text-sm text-[#666666]">
-            <p>
-              <span className="text-[#F5F5F5]">Name:</span> {name}
+        {step === 2 && (
+          <motion.div
+            key="step2"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            transition={{ duration: 0.2 }}
+            className="mt-8 space-y-4"
+          >
+            <p className="text-sm text-[#666666]">
+              Optional. Set what top positions earn at launch.
             </p>
-            <p>
-              <span className="text-[#F5F5F5]">URL:</span> app.spotly.so/w/{slug}
-            </p>
-            <p>
-              <span className="text-[#F5F5F5]">Jump size:</span> {jumpSize}
-            </p>
-            <p>
-              <span className="text-[#F5F5F5]">Tiers:</span> {tiers.length}
-            </p>
-          </div>
 
-          <div className="rounded-xl border border-[#222222] bg-[#0A0A0A] p-4 font-mono text-xs text-[#C7D2FE]">
-            {buildEmbedScript('generated-id')}
-          </div>
+            {tiers.map((tier) => (
+              <div
+                key={tier.key}
+                className="rounded-xl border border-[#222222] bg-[#111111] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-start gap-3">
+                  {/* Single toggle */}
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={tier.isSingle}
+                      onChange={(e) =>
+                        updateTier(tier.key, { isSingle: e.target.checked })
+                      }
+                      className="accent-[#E8FF59]"
+                    />
+                    <span className="text-xs text-[#666666]">Single (#1)</span>
+                  </label>
 
-          <div className="flex flex-col gap-3">
+                  {/* Position */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-[#666666]">#</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={tier.positionFrom}
+                      onChange={(e) =>
+                        updateTier(tier.key, {
+                          positionFrom: Math.max(1, parseInt(e.target.value) || 1),
+                        })
+                      }
+                      className="w-16 rounded-lg border border-[#222222] bg-[#0A0A0A] px-2 py-1.5 text-xs text-[#F5F5F5] outline-none focus:border-[#E8FF59]"
+                    />
+                    {!tier.isSingle && (
+                      <>
+                        <span className="text-xs text-[#666666]">to #</span>
+                        <input
+                          type="number"
+                          min={tier.positionFrom}
+                          value={tier.positionTo}
+                          onChange={(e) =>
+                            updateTier(tier.key, {
+                              positionTo: Math.max(
+                                tier.positionFrom,
+                                parseInt(e.target.value) || tier.positionFrom,
+                              ),
+                            })
+                          }
+                          className="w-16 rounded-lg border border-[#222222] bg-[#0A0A0A] px-2 py-1.5 text-xs text-[#F5F5F5] outline-none focus:border-[#E8FF59]"
+                        />
+                      </>
+                    )}
+                  </div>
+
+                  {/* Type */}
+                  <select
+                    value={tier.rewardType}
+                    onChange={(e) =>
+                      updateTier(tier.key, {
+                        rewardType: e.target.value as RewardTier['rewardType'],
+                      })
+                    }
+                    className="rounded-lg border border-[#222222] bg-[#0A0A0A] px-2 py-1.5 text-xs text-[#F5F5F5] outline-none focus:border-[#E8FF59]"
+                  >
+                    <option value="discount">Discount</option>
+                    <option value="early_access">Early Access</option>
+                    <option value="feature">Feature</option>
+                    <option value="custom">Custom</option>
+                  </select>
+
+                  {/* Delete */}
+                  <button
+                    onClick={() => removeTier(tier.key)}
+                    className="rounded-lg p-1.5 text-[#666666] transition-colors hover:bg-[#220B0B] hover:text-red-400"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Description */}
+                <input
+                  type="text"
+                  value={tier.rewardDesc}
+                  onChange={(e) =>
+                    updateTier(tier.key, { rewardDesc: e.target.value })
+                  }
+                  placeholder="e.g. 30% off forever"
+                  className="w-full rounded-lg border border-[#222222] bg-[#0A0A0A] px-3 py-2 text-xs text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+                />
+
+                {/* Coupon (discount only) */}
+                {tier.rewardType === 'discount' && (
+                  <input
+                    type="text"
+                    value={tier.couponCode}
+                    onChange={(e) =>
+                      updateTier(tier.key, { couponCode: e.target.value })
+                    }
+                    placeholder="Coupon code (optional)"
+                    className="w-48 rounded-lg border border-[#222222] bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+                  />
+                )}
+              </div>
+            ))}
+
             <button
-              onClick={() => void submit('draft')}
-              disabled={loading}
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-[#222222] px-4 py-2"
+              onClick={addTier}
+              className="rounded-xl border border-dashed border-[#333333] px-4 py-3 text-xs text-[#666666] transition-colors hover:border-[#E8FF59] hover:text-[#E8FF59]"
             >
-              {loading ? <Spinner size="sm" /> : null}
-              Save as draft
+              + Add tier
             </button>
-            <button
-              onClick={() => void submit('active')}
-              disabled={loading}
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#E8FF59] px-4 py-3 font-medium text-black"
-            >
-              {loading ? <Spinner size="sm" /> : null}
-              Activate campaign →
-            </button>
-          </div>
-        </section>
-      ) : null}
 
-      {error ? <p className="text-sm text-red-400">{error}</p> : null}
-    </div>
+            <div className="flex items-center gap-3 pt-4">
+              <button
+                onClick={() => setStep(1)}
+                className="text-sm text-[#666666] transition-colors hover:text-[#999999]"
+              >
+                ← Back
+              </button>
+              <button
+                onClick={() => setStep(3)}
+                className="rounded-full bg-[#E8FF59] px-6 py-3 text-sm font-medium text-black transition-opacity hover:opacity-90"
+              >
+                Continue →
+              </button>
+              <button
+                onClick={() => setStep(3)}
+                className="text-sm text-[#666666] transition-colors hover:text-[#999999]"
+              >
+                Skip for now
+              </button>
+            </div>
+          </motion.div>
+        )}
+
+        {step === 3 && (
+          <motion.div
+            key="step3"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -20 }}
+            transition={{ duration: 0.2 }}
+            className="mt-8 space-y-6"
+          >
+            {/* Summary */}
+            <div className="rounded-2xl border border-[#222222] bg-[#111111] p-6 space-y-4">
+              <h3 className="font-medium text-[#F5F5F5]">Summary</h3>
+
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <p className="text-xs text-[#666666]">Name</p>
+                  <p className="text-[#F5F5F5]">{name}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#666666]">Slug</p>
+                  <p className="font-mono text-[#F5F5F5]">{slug}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#666666]">Jump size</p>
+                  <p className="text-[#F5F5F5]">{jumpSize} spots</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#666666]">Brand color</p>
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="h-4 w-4 rounded-full"
+                      style={{ backgroundColor: brandColor }}
+                    />
+                    <span className="font-mono text-xs text-[#F5F5F5]">
+                      {brandColor}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {description && (
+                <div>
+                  <p className="text-xs text-[#666666]">Description</p>
+                  <p className="text-sm text-[#999999]">{description}</p>
+                </div>
+              )}
+
+              {tiers.length > 0 && (
+                <div>
+                  <p className="text-xs text-[#666666]">
+                    Reward tiers ({tiers.length})
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {tiers.map((t) => (
+                      <li key={t.key} className="text-xs text-[#999999]">
+                        #{t.positionFrom}
+                        {!t.isSingle && `–${t.positionTo}`} →{' '}
+                        {t.rewardDesc || '(no description)'}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* Embed script */}
+            <div className="rounded-2xl border border-[#222222] bg-[#111111] p-6">
+              <p className="text-xs text-[#666666]">Embed script</p>
+              <div className="mt-2 rounded-xl bg-[#0A0A0A] p-4">
+                <code className="block whitespace-pre-wrap font-mono text-xs text-[#E8FF59]">
+                  {`<script\n  src="${APP_URL}/embed.js"\n  data-id="${generatedId}"\n></script>`}
+                </code>
+              </div>
+              <button
+                onClick={() => {
+                  copyToClipboard(
+                    `<script src="${APP_URL}/embed.js" data-id="${generatedId}"></script>`,
+                  )
+                  toast.show('Embed script copied!', 'success')
+                }}
+                className="mt-2 text-xs text-[#E8FF59] transition-opacity hover:opacity-80"
+              >
+                Copy script
+              </button>
+            </div>
+
+            {/* Public URL */}
+            <div className="rounded-2xl border border-[#222222] bg-[#111111] p-6">
+              <p className="text-xs text-[#666666]">Public waitlist URL</p>
+              <div className="mt-2 flex items-center gap-2">
+                <code className="font-mono text-sm text-[#F5F5F5]">
+                  app.spotly.so/w/{slug}
+                </code>
+                <button
+                  onClick={() => {
+                    copyToClipboard(`${APP_URL}/w/${slug}`)
+                    toast.show('URL copied!', 'success')
+                  }}
+                  className="text-xs text-[#E8FF59] transition-opacity hover:opacity-80"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="flex flex-col gap-3">
+              <button
+                onClick={() => setStep(2)}
+                className="text-sm text-[#666666] transition-colors hover:text-[#999999]"
+              >
+                ← Back
+              </button>
+              <button
+                onClick={() => handleSubmit(false)}
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#E8FF59] px-6 py-3 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {loading && <Spinner size="sm" className="text-black" />}
+                Activate campaign →
+              </button>
+              <button
+                onClick={() => handleSubmit(true)}
+                disabled={loading}
+                className="rounded-full border border-[#222222] px-6 py-3 text-sm text-[#999999] transition-colors hover:border-[#333333] hover:text-[#F5F5F5] disabled:opacity-50"
+              >
+                Save as draft
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   )
 }

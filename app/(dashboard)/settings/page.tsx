@@ -1,179 +1,232 @@
 'use client'
 
-import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { Badge } from '@/components/ui/badge'
+import { useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
+import { createBrowserClient } from '@/lib/supabase-browser'
 import { Spinner } from '@/components/ui/spinner'
+import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/components/ui/toast'
-import { getCampaigns, getRewardTiers } from '@/lib/api'
-import { createBrowserClient } from '@/lib/supabase'
-import type { Campaign } from '@/lib/types'
-
-const limits: Record<Campaign['plan'], { activeCampaigns: number; signups: number; tiers: number }> = {
-  starter: { activeCampaigns: 2, signups: 1000, tiers: 3 },
-  launch: { activeCampaigns: 5, signups: 10000, tiers: 10 },
-  pro: { activeCampaigns: 25, signups: 100000, tiers: 50 },
-  founder_pass: { activeCampaigns: 999, signups: 9999999, tiers: 999 },
-}
 
 export default function AccountSettingsPage() {
-  const supabase = createBrowserClient()
-  const { show } = useToast()
+  const toast = useToast()
 
   const [email, setEmail] = useState('')
   const [displayName, setDisplayName] = useState('')
-  const [campaigns, setCampaigns] = useState<Campaign[]>([])
-  const [tierCount, setTierCount] = useState(0)
   const [savingProfile, setSavingProfile] = useState(false)
-  const [savingSecurity, setSavingSecurity] = useState(false)
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [savingPassword, setSavingPassword] = useState(false)
+  const [passwordError, setPasswordError] = useState<string | null>(null)
 
   useEffect(() => {
-    const load = async () => {
-      const { data } = await supabase.auth.getUser()
+    const supabase = createBrowserClient()
+    supabase.auth.getUser().then(({ data }) => {
       setEmail(data.user?.email ?? '')
-      setDisplayName((data.user?.user_metadata?.display_name as string | undefined) ?? '')
+      setDisplayName(
+        (data.user?.user_metadata?.display_name as string) ?? '',
+      )
+    })
+  }, [])
 
-      const campaignsData = await getCampaigns()
-      setCampaigns(campaignsData)
-      const tiers = await Promise.all(campaignsData.map((campaign) => getRewardTiers(campaign.id)))
-      setTierCount(tiers.flat().length)
+  async function saveProfile() {
+    setSavingProfile(true)
+    try {
+      const supabase = createBrowserClient()
+      await supabase.auth.updateUser({
+        data: { display_name: displayName },
+      })
+      toast.show('Profile saved!', 'success')
+    } catch {
+      toast.show('Failed to save profile', 'error')
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function updatePassword() {
+    setPasswordError(null)
+
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Passwords do not match.')
+      return
     }
 
-    void load()
-  }, [supabase.auth])
+    setSavingPassword(true)
+    try {
+      const supabase = createBrowserClient()
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      })
+      if (error) {
+        setPasswordError(error.message)
+        return
+      }
+      toast.show('Password updated!', 'success')
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+    } catch {
+      setPasswordError('Failed to update password')
+    } finally {
+      setSavingPassword(false)
+    }
+  }
 
-  const currentPlan: Campaign['plan'] = campaigns[0]?.plan ?? 'starter'
-  const usage = useMemo(() => {
-    const active = campaigns.filter((campaign) => campaign.status === 'active').length
-    const signups = campaigns.reduce((acc, campaign) => acc + campaign.totalSignups, 0)
-    return { active, signups }
-  }, [campaigns])
+  // Mock plan data
+  const plan = 'launch'
+  const usage = {
+    activeCampaigns: { current: 2, limit: 5 },
+    totalSignups: { current: 847, limit: 5000 },
+    rewardTiers: { current: 3, limit: 10 },
+  }
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-semibold">Settings</h1>
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="mx-auto max-w-2xl"
+    >
+      <h1 className="font-display text-2xl text-[#F5F5F5]">Settings</h1>
 
-      <section className="space-y-4 rounded-2xl border border-[#222222] bg-[#111111] p-6">
-        <h2 className="text-lg font-medium">Profile</h2>
-        <div>
-          <p className="mb-1 text-xs text-[#666666]">Email</p>
-          <input value={email} readOnly className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3" />
+      {/* Profile */}
+      <section className="mt-8">
+        <h2 className="text-lg font-medium text-[#F5F5F5]">Profile</h2>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs text-[#666666]">Email</label>
+            <input
+              type="email"
+              value={email}
+              readOnly
+              className="w-full rounded-xl border border-[#222222] bg-[#161616] px-4 py-3 text-sm text-[#999999] outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs text-[#666666]">
+              Display name
+            </label>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Your name"
+              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+            />
+          </div>
+          <button
+            onClick={saveProfile}
+            disabled={savingProfile}
+            className="flex items-center gap-2 rounded-full bg-[#E8FF59] px-6 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {savingProfile && <Spinner size="sm" className="text-black" />}
+            Save
+          </button>
         </div>
-        <div>
-          <p className="mb-1 text-xs text-[#666666]">Display name</p>
-          <input
-            value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)}
-            className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-          />
-        </div>
-        <button
-          onClick={async () => {
-            setSavingProfile(true)
-            const { error } = await supabase.auth.updateUser({ data: { display_name: displayName } })
-            setSavingProfile(false)
-            show(error ? error.message : 'Profile saved', error ? 'error' : 'success')
-          }}
-          disabled={savingProfile}
-          className="inline-flex items-center gap-2 rounded-full bg-[#E8FF59] px-4 py-2 text-sm font-medium text-black"
-        >
-          {savingProfile ? <Spinner size="sm" /> : null}
-          Save
-        </button>
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-[#222222] bg-[#111111] p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-medium">Plan</h2>
-          <Badge variant="success">{currentPlan.replace('_', ' ')}</Badge>
-        </div>
+      <hr className="my-8 border-[#1A1A1A]" />
 
-        <div className="space-y-2 text-sm text-[#666666]">
-          <p>
-            Active campaigns: {usage.active} / {limits[currentPlan].activeCampaigns}
-          </p>
-          <p>
-            Total signups: {usage.signups} / {limits[currentPlan].signups}
-          </p>
-          <p>
-            Reward tiers: {tierCount} / {limits[currentPlan].tiers}
-          </p>
-        </div>
+      {/* Plan */}
+      <section>
+        <h2 className="text-lg font-medium text-[#F5F5F5]">Plan</h2>
+        <div className="mt-4 space-y-4">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-[#F5F5F5]">Current plan:</span>
+            <Badge variant="lime">{plan.charAt(0).toUpperCase() + plan.slice(1)}</Badge>
+          </div>
 
-        <a href="https://spotly.so/#pricing" className="inline-flex rounded-full bg-[#E8FF59] px-4 py-2 text-sm font-medium text-black">
-          Upgrade plan →
-        </a>
+          <div className="rounded-xl border border-[#222222] bg-[#111111]">
+            <table className="w-full text-sm">
+              <tbody>
+                {Object.entries(usage).map(([key, val]) => (
+                  <tr key={key} className="border-b border-[#1A1A1A] last:border-0">
+                    <td className="px-4 py-3 text-[#999999]">
+                      {key === 'activeCampaigns'
+                        ? 'Active campaigns'
+                        : key === 'totalSignups'
+                          ? 'Total signups'
+                          : 'Reward tiers'}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-[#F5F5F5]">
+                      {val.current.toLocaleString()} / {val.limit.toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <a
+            href="https://spotly.so/#pricing"
+            className="inline-flex rounded-full bg-[#E8FF59] px-6 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90"
+          >
+            Upgrade plan →
+          </a>
+        </div>
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-[#222222] bg-[#111111] p-6">
-        <h2 className="text-lg font-medium">Security</h2>
+      <hr className="my-8 border-[#1A1A1A]" />
 
-        <form
-          className="space-y-3"
-          onSubmit={async (event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault()
+      {/* Security */}
+      <section>
+        <h2 className="text-lg font-medium text-[#F5F5F5]">Security</h2>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs text-[#666666]">
+              Current password
+            </label>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs text-[#666666]">
+              New password
+            </label>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Min. 8 characters"
+              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs text-[#666666]">
+              Confirm new password
+            </label>
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3 text-sm text-[#F5F5F5] placeholder-[#444444] outline-none focus:border-[#E8FF59]"
+            />
+          </div>
 
-            if (!currentPassword) {
-              show('Current password is required', 'error')
-              return
-            }
-
-            if (newPassword.length < 8) {
-              show('New password must be at least 8 characters', 'error')
-              return
-            }
-
-            if (newPassword !== confirmPassword) {
-              show('Passwords do not match', 'error')
-              return
-            }
-
-            setSavingSecurity(true)
-            const { error } = await supabase.auth.updateUser({ password: newPassword })
-            setSavingSecurity(false)
-            show(error ? error.message : 'Password updated', error ? 'error' : 'success')
-            if (!error) {
-              setCurrentPassword('')
-              setNewPassword('')
-              setConfirmPassword('')
-            }
-          }}
-        >
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            placeholder="Current password"
-            className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-          />
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-            placeholder="New password"
-            className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-          />
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-            placeholder="Confirm new password"
-            className="w-full rounded-xl border border-[#222222] bg-[#0A0A0A] px-4 py-3"
-          />
+          {passwordError && (
+            <p className="text-sm text-red-400">{passwordError}</p>
+          )}
 
           <button
-            type="submit"
-            disabled={savingSecurity}
-            className="inline-flex items-center gap-2 rounded-full bg-[#E8FF59] px-4 py-2 text-sm font-medium text-black"
+            onClick={updatePassword}
+            disabled={savingPassword}
+            className="flex items-center gap-2 rounded-full bg-[#E8FF59] px-6 py-2.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            {savingSecurity ? <Spinner size="sm" /> : null}
+            {savingPassword && <Spinner size="sm" className="text-black" />}
             Update password
           </button>
-        </form>
+        </div>
       </section>
-    </div>
+    </motion.div>
   )
 }

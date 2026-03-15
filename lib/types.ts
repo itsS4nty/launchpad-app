@@ -1,3 +1,5 @@
+// ── Spotly — shared TypeScript interfaces ──────────────────────────────
+
 export interface Campaign {
   id: string
   slug: string
@@ -66,8 +68,13 @@ export type CreateCampaignInput = {
   brandColor: string
 }
 
-export type WaitlistJoinInput = {
-  email: string
-  name?: string
-  refCode?: string
+export interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+  body?: unknown
+  headers?: Record<string, string>
+}
+
+export interface ApiResponse<T> {
+  data: T | null
+  error: string | null
 }

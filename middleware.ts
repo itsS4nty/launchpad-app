@@ -1,6 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { type NextRequest, NextResponse } from 'next/server'
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from './lib/config'
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/config'
 
 const protectedPrefixes = ['/dashboard', '/campaigns', '/settings']
 const authRoutes = ['/login', '/signup']

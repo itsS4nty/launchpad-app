@@ -1,5 +1,7 @@
-import type { RewardTier } from '../types'
-import { delay } from './delay'
+// ── Spotly — mock reward tiers ─────────────────────────────────────
+
+import type { RewardTier } from '@/lib/types'
+import { delay } from '@/lib/utils'
 
 const MOCK_REWARD_TIERS: RewardTier[] = [
   {
@@ -37,37 +39,40 @@ const MOCK_REWARD_TIERS: RewardTier[] = [
 export const mockRewards = {
   getAll: async (campaignId: string): Promise<RewardTier[]> => {
     await delay()
-    return MOCK_REWARD_TIERS.filter((tier) => tier.campaignId === campaignId)
-      .sort((left, right) => left.sortOrder - right.sortOrder)
+    return MOCK_REWARD_TIERS.filter((t) => t.campaignId === campaignId)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((t) => ({ ...t }))
   },
 
-  create: async (campaignId: string, data: Omit<RewardTier, 'id'>): Promise<RewardTier> => {
+  create: async (
+    campaignId: string,
+    data: Omit<RewardTier, 'id'>,
+  ): Promise<RewardTier> => {
     await delay()
     const tier: RewardTier = {
       ...data,
-      campaignId,
       id: `tier_${Date.now()}`,
+      campaignId,
     }
     MOCK_REWARD_TIERS.push(tier)
-    return tier
+    return { ...tier }
   },
 
-  update: async (campaignId: string, tierId: string, data: Partial<RewardTier>): Promise<RewardTier> => {
+  update: async (
+    _campaignId: string,
+    tierId: string,
+    data: Partial<RewardTier>,
+  ): Promise<RewardTier> => {
     await delay()
-    const index = MOCK_REWARD_TIERS.findIndex((tier) => tier.id === tierId && tier.campaignId === campaignId)
-    if (index === -1) {
-      throw new Error(`Reward tier ${tierId} not found`)
-    }
-
+    const index = MOCK_REWARD_TIERS.findIndex((t) => t.id === tierId)
+    if (index === -1) throw new Error(`Tier ${tierId} not found`)
     MOCK_REWARD_TIERS[index] = { ...MOCK_REWARD_TIERS[index], ...data }
-    return MOCK_REWARD_TIERS[index]
+    return { ...MOCK_REWARD_TIERS[index] }
   },
 
-  delete: async (campaignId: string, tierId: string): Promise<void> => {
+  delete: async (_campaignId: string, tierId: string): Promise<void> => {
     await delay()
-    const index = MOCK_REWARD_TIERS.findIndex((tier) => tier.id === tierId && tier.campaignId === campaignId)
-    if (index !== -1) {
-      MOCK_REWARD_TIERS.splice(index, 1)
-    }
+    const index = MOCK_REWARD_TIERS.findIndex((t) => t.id === tierId)
+    if (index !== -1) MOCK_REWARD_TIERS.splice(index, 1)
   },
 }

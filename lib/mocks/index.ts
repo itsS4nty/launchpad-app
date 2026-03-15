@@ -1,3 +1,5 @@
+// ── Spotly — mock re-exports ───────────────────────────────────────
+
 export { mockCampaigns } from './campaigns.mock'
 export { mockSignups } from './signups.mock'
 export { mockRewards } from './rewards.mock'
